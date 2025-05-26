@@ -3,6 +3,7 @@ import gc
 import ast
 import logging 
 import traceback
+import numpy as np
 import pandas as pd
 from datetime import timedelta
 from collections import Counter
@@ -13,6 +14,7 @@ from helper_functions.spectrogram import get_spectrogram
 from helper_functions.mwa import get_mwa_metadata, get_mwa_light_curve
 from helper_functions.utils import get_root_path_to_data, safe_parse_time
 from helper_functions.stix import get_flarelist, load_stix_light_curve, get_position
+from helper_functions.ecallisto import get_ecallisto_data
 
 
 def main():
@@ -26,13 +28,7 @@ def main():
         save_folder = '../files/plots/spectrograms'
         plot_by_observations(observations, save_folder)
     else:
-        for use_time_corrected in [True, False]:
-            save_folder = (
-                '../files/plots/spectrograms_and_light_curves/time_corrected'
-                if use_time_corrected else
-                '../files/plots/spectrograms_and_light_curves/time_not_corrected'
-            )
-            plot_by_flarelist(flare_range=None)  # or flare_range=(0, 3000)
+        plot_by_flarelist(flare_range=None)  # or flare_range=(0, 3000)
 
 
 def plot_by_observations(observations, save_folder):
@@ -53,9 +49,9 @@ def plot_by_flarelist(flare_range=None):
     """
     for use_time_corrected in [True, False]:
         save_folder = (
-            '../files/plots/spectrograms_and_light_curves/time_corrected'
+            '../files/plots/new_spectrograms_and_light_curves/time_corrected'
             if use_time_corrected else
-            '../files/plots/spectrograms_and_light_curves/time_not_corrected'
+            '../files/plots/new_spectrograms_and_light_curves/time_not_corrected'
         )
         os.makedirs(save_folder, exist_ok=True)
 
@@ -65,32 +61,40 @@ def plot_by_flarelist(flare_range=None):
             "../info/flares_recorded_by_mwa_no_time_correction.csv"
         )
         flare_data = get_flarelist(flare_file)
-        logging.info(f"Number of flares found: {len(flare_data)}")
 
         for i, flare_row in flare_data.iterrows():
             if flare_range and not (flare_range[0] <= i < flare_range[1]):
                 continue
 
-            logging.info(f"***************************************")
-            logging.info(f"Processing flare {i+2} with ID {flare_row['flare_id']}")
+            save_path = os.path.join(save_folder, f"{i+2}_flareID_{flare_row['flare_id']}")
+
             try:
-                save_path = os.path.join(save_folder, f"{i+2}_flareID_{flare_row['flare_id']}")
+                logging.info(f"Processing flare {i+2} with ID {flare_row['flare_id']}")
+                
+                if os.path.exists(f"{save_path}.png"):
+                    logging.info(f"Output file already exists. Skipping...")
+                    continue
+
                 should_stop = plot_flare(save_path=save_path, row=flare_row)
                 if should_stop:
                     logging.info(f"Continuing...")
                     continue
+
             except Exception as e:
                 logging.error(f"{e} \n{traceback.format_exc()}")
+
             finally:
                 plt.close('all')
                 gc.collect()
+                logging.info(f"***************************************")
 
 
 def plot_flare(save_path, row=None, obs_ids=None):
-    fig, axes, cbar_gs = create_figure_and_axes()
+    fig, axes, cbar_gs = create_figure_and_axes(subplots=5)
     try:
         if row is not None:
-            spec, time_axis = plot_stix_and_mwa_from_row(row, axes, cbar_gs, fig, get_root_path_to_data())
+            plot_stix_light_curve(row, axes[0], energy_range=(0, 4))
+            spec, time_axis = plot_mwa_spectrogram(row, axes[1], fig, cbar_gs, get_root_path_to_data())
         elif obs_ids is not None:
             spec, time_axis = plot_mwa_from_obs_ids(obs_ids, axes, cbar_gs, fig, get_root_path_to_data())
         else:
@@ -102,9 +106,7 @@ def plot_flare(save_path, row=None, obs_ids=None):
         plot_mwa_light_curve(spec, time_axis, axes[2], row)
         if row is not None:
             plot_positions(time_axis, axes[3])
-        else:
-            axes[3].text(0.5, 0.5, 'STIX data not available!', ha='center', va='center')
-            axes[3].axis('off')
+            plot_ecallistio(row, axes[4], fig, cbar_gs)
         finalize_plot(fig, save_path)
     finally:
         plt.close(fig)
@@ -112,16 +114,11 @@ def plot_flare(save_path, row=None, obs_ids=None):
     return False
 
 
-def create_figure_and_axes():
-    fig = plt.figure(figsize=(10, 17))
-    gs = GridSpec(4, 2, width_ratios=[1, 0.05], height_ratios=[1, 1, 1, 1])
-    axes = [fig.add_subplot(gs[i, 0]) for i in range(4)]
+def create_figure_and_axes(subplots=5):
+    fig = plt.figure(figsize=(10, 18))
+    gs = GridSpec(subplots, 2, width_ratios=[1, 0.05], height_ratios=[1 for _ in range(subplots)])
+    axes = [fig.add_subplot(gs[i, 0]) for i in range(subplots)]
     return fig, axes, gs
-
-
-def plot_stix_and_mwa_from_row(row, axes, gs, fig, data_path):
-    plot_stix_light_curve(row, axes[0], energy_range=(0, 4))
-    return plot_mwa_spectrogram(row, axes[1], fig, gs, data_path)
 
 
 def plot_mwa_from_obs_ids(obs_ids, axes, gs, fig, data_path):
@@ -156,7 +153,7 @@ def plot_stix_light_curve(row, ax, energy_range):
     for i in range(5) if energy_range is None else range(energy_range[0], energy_range[1] + 1):
         ax.plot(
             light_curve.time,
-            light_curve.counts[i, :],
+            np.asarray(light_curve.counts)[i, :],
             label=light_curve.energy_bins['names'][i]
         )
     ax.set_ylabel('Counts')
@@ -165,6 +162,7 @@ def plot_stix_light_curve(row, ax, energy_range):
     ax.legend(loc='upper right')
     ax.set_title(f"STIX Light curves for the flare with ID {row['flare_id']}")
     ax.set_xlim(pd.to_datetime(start_utc), pd.to_datetime(end_utc))
+    ax.set_xlabel("Time (UTC)")
     return ax
 
 
@@ -180,7 +178,6 @@ def plot_mwa_spectrogram(flare_row, ax, fig, gs, path_to_data):
     end_time = flare_row["mwa_end_UTC"]
 
     mwa_metadata = get_mwa_metadata(start_time=start_time, end_time=end_time)
-
     if mwa_metadata.empty:
         ax.text(0.5, 0.5, 'MWA metadata not available!', ha='center', va='center')
         return ax, []
@@ -189,15 +186,13 @@ def plot_mwa_spectrogram(flare_row, ax, fig, gs, path_to_data):
     if spec is None or not times or not times[0]:
         return ax, []
     
-    logging.info(times)
-
     im, time_axis = draw_mwa_spectrogram(spec, times, freqs, ax, start_time, end_time)
 
     cbar_ax = fig.add_subplot(gs[1, 1])
     plt.colorbar(im, cax=cbar_ax)
 
     project_summary = get_project_summary(flare_row["projectids"])
-    ax.set_title(f'Dynamic spectrum from MWA observations. \n project IDs: {project_summary}')
+    ax.set_title(f'Dynamic spectrum from MWA observations; Project IDs: {project_summary}')
     return spec, time_axis
 
 
@@ -221,7 +216,7 @@ def draw_mwa_spectrogram(spec, times, freqs, ax, start_cut, end_cut, time_res=4)
     )
 
     ax.set_ylabel('Frequency [MHz]')
-    ax.set_xlabel('Time UTC')
+    ax.set_xlabel('Time (UTC)')
      # restrict yticks to valid frequency range
     ax.set_yticks([yt for yt in ax.get_yticks() if freqs[0] <= yt <= freqs[-1]])
     set_x_ticks(ax)
@@ -262,7 +257,7 @@ def plot_mwa_light_curve(spec, time_axis, ax, flare_row):
         ax.set_xlim(safe_parse_time(flare_row["mwa_start_UTC"]), safe_parse_time(flare_row["mwa_end_UTC"]))
     ax.set_title("Integrated MWA light curve")
     ax.set_ylabel("Total intensity (log scale)")
-    ax.set_xlabel("Time UTC")
+    ax.set_xlabel("Time (UTC)")
 
 
 def plot_positions(time_axis, ax):
@@ -301,6 +296,29 @@ def plot_positions(time_axis, ax):
 def plot_object(ax, x, y, label, color, size, marker='o', zorder=3):
     ax.scatter(x, y, s=size, c=color, label=label, edgecolors='black', marker=marker, zorder=zorder)
     ax.text(x, y, label, ha='center', va='center', zorder=zorder+1)
+
+
+def plot_ecallistio(row, ax, fig, gs):
+    flare_start = safe_parse_time(row['mwa_start_UTC'])
+    flare_end = safe_parse_time(row['mwa_end_UTC'])
+
+    data, time_axis, freq_axis = get_ecallisto_data(flare_start, flare_end)
+    if data is not None:
+        im = ax.imshow(
+            data,
+            aspect='auto',
+            origin='lower',
+            extent=[time_axis[0].to_datetime(), time_axis[-1].to_datetime(), freq_axis[0], freq_axis[-1]],
+        )
+        set_x_ticks(ax)
+        ax.set_title("e-Callisto spectrogram for Australia-ASSA")
+        ax.set_xlabel('Time [UTC]')
+        ax.set_ylabel('Frequency [MHz]')
+        ax.set_xlim(safe_parse_time(flare_start), safe_parse_time(flare_end))
+        cbar_ax = fig.add_subplot(gs[4, 1])
+        plt.colorbar(im, cax=cbar_ax)
+    else:
+        ax.text(0.5, 0.5, 'No matching e-CALLISTO files found', ha='center', va='center')
 
 
 def finalize_plot(fig, save_path):

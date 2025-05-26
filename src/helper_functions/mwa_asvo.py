@@ -1,5 +1,6 @@
 import os
 import ssl
+import logging
 import rootutils
 from pathlib import Path
 from dotenv import load_dotenv
@@ -27,6 +28,13 @@ def create_jobs(observations, time_resolution=4, freq_resolution=160):
         )
         for obs_id in observations
     ]
+
+
+def process_jobs(jobs):
+    try:
+        process_mwa_asvo_jobs(jobs)
+    except Exception as e:
+        logging.info(f"Processing MWA ASVO jobs failed: {e}")
 
 
 def process_mwa_asvo_jobs(jobs):

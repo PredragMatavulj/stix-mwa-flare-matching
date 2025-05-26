@@ -3,7 +3,7 @@ import ast
 import pandas as pd
 import find_flares_in_mwa
 from helper_functions.utils import get_root_path_to_data
-from helper_functions.mwa_asvo import create_jobs, process_mwa_asvo_jobs
+from helper_functions.mwa_asvo import create_jobs, process_jobs
 import logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 
@@ -14,11 +14,12 @@ def main():
     """
     info_path = '../info'
     observation_ids = ['1126847624']  # set to [] to use flare list
+    observation_ids = []
 
     if observation_ids:
         download_by_obs_ids(observation_ids)
     else:
-        download_by_flare_overlap(info_path, flare_range=(2500, 3000))
+        download_by_flare_overlap(info_path, flare_range=(1400, 1500))
 
 
 def download_by_obs_ids(observations):
@@ -33,6 +34,8 @@ def download_by_flare_overlap(info_path, flare_range=None):
     downloads mwa data using flares overlapping with mwa observation times
     """
     for use_time_corrected in [True, False]:
+        logging.info(flare_range)
+        logging.info(use_time_corrected)
         filename = (
             "flares_recorded_by_mwa_with_time_correction.csv"
             if use_time_corrected else
@@ -87,7 +90,7 @@ def download_mwa_data(obs_source, path_to_data, avg_time_res=4, avg_freq_res=160
             logging.info(f"Submitting {len(jobs_to_submit)} jobs for flare {flare_id}.")
         else:
             logging.info(f"Submitting {len(jobs_to_submit)} jobs for observations {new_obs_ids}.")
-        process_mwa_asvo_jobs(jobs_to_submit)
+        process_jobs(jobs_to_submit)
 
 
 def change_websocket_abnf():
