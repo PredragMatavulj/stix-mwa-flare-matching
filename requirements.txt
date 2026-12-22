@@ -1,0 +1,17 @@
+# python-casacore needs the casacore libraries: install it with conda (conda-forge) first.
+# The MWA download client "mantaray" is installed from GitHub, see README.
+numpy
+pandas
+matplotlib
+astropy
+sunpy
+pyvo
+pytz
+astral
+python-dotenv
+rootutils
+requests
+beautifulsoup4
+websocket-client
+stixdcpy
+python-casacore
